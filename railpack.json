@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "provider": "node",
+  "steps": {
+    "install": {
+      "inputs": [{ "local": true, "include": [
+        "backend/package.json",
+        "backend/package-lock.json",
+        "frontend/package.json",
+        "frontend/package-lock.json",
+        "frontend-admin/package.json",
+        "frontend-admin/package-lock.json"
+      ] }],
+      "commands": [
+        "cd backend && npm install",
+        "cd frontend && npm install",
+        "cd frontend-admin && npm install"
+      ],
+      "caches": ["npm-cache"]
+    },
+    "build": {
+      "inputs": [
+        { "step": "install" },
+        { "local": true, "include": ["backend", "frontend", "frontend-admin"] }
+      ],
+      "commands": [
+        "cd frontend && npm run build",
+        "cd frontend-admin && npm run build"
+      ]
+    }
+  },
+  "caches": {
+    "npm-cache": {
+      "directory": "/root/.npm",
+      "type": "shared"
+    }
+  },
+  "deploy": {
+    "inputs": [
+      { "step": "build", "include": ["backend", "frontend/dist", "frontend-admin/dist"] }
+    ],
+    "startCommand": "node backend/server.js"
+  }
+}
