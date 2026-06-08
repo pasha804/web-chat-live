@@ -1,0 +1,759 @@
+================================================================================
+  LOVE CHAT — COMPLETE SYSTEM DOCUMENTATION
+  Real-time Private Messenger + Admin Live Monitoring Dashboard
+================================================================================
+
+================================================================================
+  TABLE OF CONTENTS
+================================================================================
+
+  1.  Project Overview
+  2.  Tech Stack
+  3.  Project Structure
+  4.  How To Run (All Three Apps)
+  5.  Admin Credentials
+  6.  Architecture Overview
+  7.  Backend — server.js (Deep Dive)
+  8.  REST API Reference
+  9.  Socket.IO Event Reference (Full)
+  10. WebRTC Signaling Flow
+  11. User Frontend — Pages & Features
+  12. Admin Frontend — Pages & Features
+  13. Feature Reference (Every Feature)
+  14. Security & Privacy Rules
+  15. Styling Systems
+  16. Known Limitations & Notes
+
+================================================================================
+  1. PROJECT OVERVIEW
+================================================================================
+
+  Love Chat is a two-part system:
+
+  PART 1 — USER CHAT APP (port 5173)
+    A private, ephemeral, room-based real-time messenger for two people.
+    Text, images, voice notes, emoji, replies, secret messages — all in a
+    romantic dark-pink UI. No accounts. No persistent database.
+
+  PART 2 — ADMIN MONITORING DASHBOARD (port 5174)
+    A completely separate application for live monitoring of all rooms and
+    users. Admins can view rooms, read chat messages in real time, kick
+    users, end rooms, and — ONLY with explicit user permission — view
+    live camera + microphone streams via WebRTC.
+
+  Key Philosophy:
+  - No user accounts or login required on the chat side
+  - Admin access is completely separate and password-protected
+  - Camera/mic access requires explicit user consent every time
+  - No media is stored anywhere — WebRTC is peer-to-peer only
+  - All data lives in server RAM — server restart wipes everything
+
+================================================================================
+  2. TECH STACK
+================================================================================
+
+  BACKEND (shared by both frontends)
+  -----------------------------------
+  Runtime:          Node.js
+  Framework:        Express.js v4.18
+  WebSockets:       Socket.IO v4.7
+  Rate Limiting:    express-rate-limit v7.1
+  Unique IDs:       uuid v9
+  Crypto:           Node.js built-in crypto module
+  Dev server:       nodemon
+
+  USER FRONTEND (port 5173)
+  --------------------------
+  Framework:        React 18 + Vite 5
+  Routing:          React Router DOM v7
+  Animations:       Framer Motion v10
+  Real-time:        socket.io-client v4.7
+  Styling:          Tailwind CSS v3 + custom CSS
+  Date format:      date-fns v3
+  Emoji picker:     emoji-picker-react v4
+  Fonts:            Inter + Playfair Display (Google Fonts)
+  Media:            WebRTC (getUserMedia — only on admin request)
+
+  ADMIN FRONTEND (port 5174)
+  ---------------------------
+  Framework:        React 18 + Vite 5
+  Routing:          React Router DOM v7
+  Real-time:        socket.io-client v4.7
+  Styling:          Tailwind CSS v3 (dark admin theme)
+  Date format:      date-fns v3
+  Media:            WebRTC RTCPeerConnection (receiver side)
+
+================================================================================
+  3. PROJECT STRUCTURE
+================================================================================
+
+  Love-chat-for-my-love/
+  │
+  ├── backend/
+  │   ├── server.js              ← Unified backend for chat + admin + WebRTC
+  │   ├── package.json
+  │   └── node_modules/
+  │
+  ├── frontend/                  ← User chat app (port 5173)
+  │   ├── index.html
+  │   ├── vite.config.js         ← Proxy /api and /socket.io to :4000
+  │   ├── tailwind.config.js     ← Pink/rose theme
+  │   ├── postcss.config.js
+  │   ├── package.json
+  │   └── src/
+  │       ├── main.jsx
+  │       ├── App.jsx            ← Router: / /create /join /room/:id
+  │       ├── socket.js          ← socket.io-client singleton
+  │       ├── index.css          ← Global styles, animations, custom classes
+  │       ├── components/
+  │       │   └── HeartBackground.jsx
+  │       └── pages/
+  │           ├── Home.jsx
+  │           ├── CreateRoom.jsx
+  │           ├── JoinRoom.jsx
+  │           ├── LandingPage.jsx
+  │           └── ChatRoom.jsx   ← Full chat + admin permission popup
+  │
+  ├── frontend-admin/            ← Admin dashboard (port 5174)
+  │   ├── index.html
+  │   ├── vite.config.js         ← Port 5174, proxy to :4000
+  │   ├── tailwind.config.js     ← Dark admin theme (admin.* colors)
+  │   ├── postcss.config.js
+  │   ├── package.json
+  │   └── src/
+  │       ├── main.jsx
+  │       ├── App.jsx            ← Router with PrivateRoute auth guard
+  │       ├── socket.js          ← Admin socket singleton
+  │       ├── index.css
+  │       ├── pages/
+  │       │   ├── AdminLogin.jsx     ← Password login screen
+  │       │   ├── Dashboard.jsx      ← Main overview (rooms + event feed)
+  │       │   └── RoomDetails.jsx    ← Per-room users, chat, streams
+  │       └── components/
+  │           ├── RoomCard.jsx       ← Clickable room summary card
+  │           ├── UserCard.jsx       ← User info + stream request states
+  │           └── VideoViewer.jsx    ← Live video player with controls
+  │
+  └── details.txt               ← This file
+
+================================================================================
+  4. HOW TO RUN (ALL THREE APPS)
+================================================================================
+
+  Open 3 separate terminals. PowerShell users: use ; not && to chain.
+
+  TERMINAL 1 — Backend:
+    cd "d:\love-chat-backend\Love-chat-for-my-love\backend"
+    npm install
+    npm run dev
+    → Server running at http://localhost:4000
+
+  TERMINAL 2 — User Chat Frontend:
+    cd "d:\love-chat-backend\Love-chat-for-my-love\frontend"
+    npm install
+    npm run dev
+    → User app at http://localhost:5173
+
+  TERMINAL 3 — Admin Dashboard:
+    cd "d:\love-chat-backend\Love-chat-for-my-love\frontend-admin"
+    npm install
+    npm run dev
+    → Admin dashboard at http://localhost:5174
+
+  PowerShell one-liner (single terminal, separate commands with ;):
+    cd "...\backend"; npm run dev
+    cd "...\frontend"; npm run dev
+    cd "...\frontend-admin"; npm run dev
+
+  PRODUCTION BUILD:
+    In each frontend folder: npm run build
+    Output goes to dist/ — serve with any static file server.
+
+  ENVIRONMENT VARIABLES (optional):
+    Frontend:       VITE_BACKEND_URL=http://your-server:4000
+    Admin frontend: VITE_BACKEND_URL=http://your-server:4000
+    Backend:        PORT=4000 (default)
+
+================================================================================
+  5. ADMIN CREDENTIALS
+================================================================================
+
+  Admin Dashboard URL:  http://localhost:5174
+  Password:             admin123
+
+  The password is checked client-side in AdminLogin.jsx.
+  On successful login, sessionStorage.setItem('admin_authed', 'true') is set.
+  All admin routes are guarded by a PrivateRoute component that checks this flag.
+  Logout clears the flag and disconnects the socket.
+
+  TO CHANGE THE PASSWORD:
+    Edit frontend-admin/src/pages/AdminLogin.jsx
+    Change: const ADMIN_PASSWORD = 'admin123';
+    To:     const ADMIN_PASSWORD = 'your-new-password';
+
+================================================================================
+  6. ARCHITECTURE OVERVIEW
+================================================================================
+
+  ┌─────────────────────────────────────────────────────────────────┐
+  │                    BROWSER — User Chat App                       │
+  │              React + Socket.IO client (port 5173)                │
+  │                                                                  │
+  │  Home → CreateRoom → /room/:id ← JoinRoom                       │
+  │                 ChatRoom.jsx                                     │
+  │          Text / Image / Voice / Emoji / Reply                    │
+  │          AdminAccessRequest popup (camera+mic consent)           │
+  └────────────┬──────────────────────────────────┬─────────────────┘
+               │ WebSocket (chat events)           │ WebRTC (media only)
+               ▼                                   │
+  ┌────────────────────────────────┐               │
+  │   Node.js / Express Backend    │               │
+  │   Socket.IO server :4000       │               │
+  │                                │               │
+  │  rooms{}     admins Set        │               │
+  │  memberMeta  Map               │               │
+  │                                │               │
+  │  Chat events ←→ Users          │               │
+  │  Admin events → Admin clients  │               │
+  │  WebRTC signaling relay        │               │
+  └────────────┬───────────────────┘               │
+               │ WebSocket (admin events)           │ WebRTC (media only)
+               ▼                                   │
+  ┌─────────────────────────────────────────────────────────────────┐
+  │                   BROWSER — Admin Dashboard                      │
+  │              React + Socket.IO client (port 5174)                │
+  │                                                                  │
+  │  AdminLogin → Dashboard → RoomDetails                           │
+  │  Live rooms, users, chat feed, stream controls                   │
+  │  VideoViewer (RTCPeerConnection receiver)                        │
+  └─────────────────────────────────────────────────────────────────┘
+
+  IMPORTANT RULES:
+  - Socket.IO is used for: chat messages, admin events, WebRTC signaling ONLY
+  - WebRTC carries all media (video/audio) — direct peer-to-peer
+  - No media ever passes through the Socket.IO server
+  - No media is stored anywhere on the server
+
+================================================================================
+  7. BACKEND — server.js (DEEP DIVE)
+================================================================================
+
+  Single file. Handles: chat, admin monitoring, WebRTC signaling.
+
+  ── In-Memory Stores ─────────────────────────────────────────────────────────
+
+    rooms{}
+      Key: roomId (e.g. "love-abc123")
+      Value: {
+        creatorToken: string     — matches browser sessionStorage token
+        messages: array          — up to 200 messages (FIFO)
+        members: Set<socketId>   — currently connected socket IDs
+        memberMeta: Map<socketId, userObj>  — full user info per socket
+        cleanupTimeout: timer    — 15-min auto-delete when empty
+        createdAt: timestamp
+      }
+
+    admins Set<socketId>
+      All currently connected admin sockets. Events broadcast to all of them.
+
+  ── Key Functions ────────────────────────────────────────────────────────────
+
+    sanitize(str)
+      HTML-entity-encodes all user strings before storage. Prevents XSS.
+
+    broadcastAdminState()
+      Sends the full rooms snapshot (members + last 50 messages per room)
+      to all connected admin sockets. Called on admin connect and room changes.
+
+    emitToAdmins(event, data)
+      Broadcasts a specific event+payload to all admin sockets.
+
+  ── Socket Event Handlers ────────────────────────────────────────────────────
+
+    USER EVENTS:
+      join-room          — adds user to room, sends history, notifies admins
+      send-message       — rate-limited, sanitized, stored, broadcast to room + admins
+      delete-message     — removes by ID, broadcasts deletion
+      typing             — forwarded to room + admins (admin-typing)
+      nudge              — forwarded to room only
+      heart-reaction     — broadcast to room
+      clear-chat         — empties messages array, broadcast to room
+
+    ADMIN EVENTS:
+      admin-join         — registers socket as admin, sends full state
+      admin-kick-user    — forcefully disconnects target socket
+      admin-end-room     — deletes room, notifies all members + admins
+      admin-clear-chat   — empties room messages, notifies room + admins
+
+    WEBRTC SIGNALING:
+      webrtc-offer       — relay offer from admin to target user
+      webrtc-answer      — relay answer from user back to admin
+      ice-candidate      — relay ICE candidates in both directions
+      request-admin-stream — admin requests stream, relays to user as admin-stream-request
+      allow-admin-stream — user allows, relayed to admin
+      deny-admin-stream  — user denies, relayed to admin with name
+
+    EVENTS SENT TO USERS:
+      room-history       — array of past messages on join
+      new-message        — single message object
+      system-message     — join/leave system notification
+      chat-cleared       — all messages wiped
+      user-typing        — typing state from another user
+      heart-reaction     — heart burst event with messageId
+      receive-nudge      — nudge from other user
+      member-count       — current number of users in room
+      message-deleted    — message removed (secret self-destruct or delete)
+      error-msg          — validation or rate-limit error
+      admin-stream-request — admin wants camera/mic access
+      webrtc-offer       — WebRTC offer from admin (after user allows)
+      ice-candidate      — ICE candidate from admin peer
+      kicked             — user was removed by admin
+      room-ended         — room was ended by admin
+
+    EVENTS SENT TO ADMINS:
+      admin-state        — full snapshot of all rooms + members + messages
+      admin-room-created — new room created via REST API
+      admin-room-deleted — room deleted (expired or ended by admin)
+      admin-user-joined  — user joined a room (with full userObj)
+      admin-user-left    — user left (socketId + name)
+      admin-new-message  — every message including system messages
+      admin-typing       — user started typing
+      allow-admin-stream — user approved stream (socketId)
+      deny-admin-stream  — user denied stream (socketId + name)
+      webrtc-answer      — answer from user (relayed to requesting admin)
+      ice-candidate      — ICE candidate from user (relayed to admin)
+
+================================================================================
+  8. REST API REFERENCE
+================================================================================
+
+  POST   /api/rooms/create
+    Response: { roomId: "love-xxxxxx", creatorToken: "hex32" }
+    Side effect: emits admin-room-created to all admins
+
+  GET    /api/rooms/:roomId
+    Response: { exists: true | false }
+
+  DELETE /api/rooms/:roomId
+    Response: { success: true }
+    Side effect: emits room-ended to all room members, admin-room-deleted to admins
+
+  GET    /health
+    Response: { status: "ok", rooms: N, admins: N }
+
+================================================================================
+  9. SOCKET.IO EVENT REFERENCE (FULL)
+================================================================================
+
+  USER CLIENT → SERVER:
+    join-room          { roomCode, name, creatorToken, clientId }
+    send-message       { text, image, audio, isSecret, clientId, replyTo }
+    delete-message     messageId
+    typing             boolean
+    nudge              (no payload)
+    heart-reaction     { messageId }
+    clear-chat         (no payload)
+    allow-admin-stream { adminSocketId }
+    deny-admin-stream  { adminSocketId }
+    webrtc-answer      { targetSocketId, answer }
+    ice-candidate      { targetSocketId, candidate }
+
+  ADMIN CLIENT → SERVER:
+    admin-join         (no payload)
+    admin-kick-user    { socketId, roomId }
+    admin-end-room     { roomId }
+    admin-clear-chat   { roomId }
+    request-admin-stream { targetSocketId, roomId }
+    webrtc-offer       { targetSocketId, offer, isAdmin: true }
+    ice-candidate      { targetSocketId, candidate, isAdmin: true }
+
+  MESSAGE OBJECT SHAPE:
+    {
+      type:      'message' | 'system'
+      id:        string (uuid v4)
+      senderId:  string (socket.id — changes on reconnect)
+      clientId:  string (persistent per session — used for isOwn detection)
+      name:      string
+      isCreator: boolean
+      text:      string (max 300 chars, sanitized)
+      image:     string | null (base64 data URI)
+      audio:     string | null (base64 data URI)
+      isSecret:  boolean
+      replyTo:   { id, name, text, image, audio } | null
+      timestamp: number (Unix ms)
+    }
+
+================================================================================
+  10. WEBRTC SIGNALING FLOW
+================================================================================
+
+  STEP 1 — Admin clicks "Request Stream" on a user in RoomDetails.jsx
+    Admin emits: request-admin-stream { targetSocketId, roomId }
+    Server relays: admin-stream-request { adminSocketId } → to user
+
+  STEP 2 — User sees AdminAccessRequest popup
+    Two buttons: "Deny" and "Allow"
+
+  IF DENY:
+    User emits: deny-admin-stream { adminSocketId }
+    Server relays: deny-admin-stream { socketId, name } → to admin
+    Admin sees: "X denied the stream request" alert
+    No media is ever accessed.
+
+  IF ALLOW:
+    User calls: navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+    User emits: allow-admin-stream { adminSocketId }
+    Server relays: allow-admin-stream { socketId } → to admin
+
+  STEP 3 — Admin creates RTCPeerConnection (receiver)
+    Admin creates offer: peer.createOffer({ offerToReceiveAudio, offerToReceiveVideo })
+    Admin emits: webrtc-offer { targetSocketId, offer }
+    Server relays: webrtc-offer { offer, fromSocketId } → to user
+
+  STEP 4 — User creates RTCPeerConnection (sender)
+    User adds tracks: stream.getTracks().forEach(t => peer.addTrack(t, stream))
+    User creates answer: peer.createAnswer()
+    User emits: webrtc-answer { targetSocketId: fromSocketId, answer }
+    Server relays: webrtc-answer { answer, socketId } → to admin
+
+  STEP 5 — ICE candidates exchange (both directions)
+    Each peer.onicecandidate fires:
+    Both sides emit: ice-candidate { targetSocketId, candidate }
+    Server relays to the other side
+
+  STEP 6 — Stream established
+    Admin's peer.ontrack fires with event.streams[0]
+    VideoViewer.jsx sets: videoRef.current.srcObject = stream
+
+  STEP 7 — Stream cleanup
+    Admin clicks "Stop" or user disconnects:
+    peer.close() called on both sides
+    localStream.getTracks().forEach(t => t.stop()) called on user side
+    VideoViewer removed from DOM
+
+  ICE SERVERS USED:
+    stun:stun.l.google.com:19302
+    stun:stun1.l.google.com:19302
+
+================================================================================
+  11. USER FRONTEND — PAGES & FEATURES
+================================================================================
+
+  App.jsx
+    Routes: / → Home, /create → CreateRoom, /join → JoinRoom, /room/:id → ChatRoom
+    HeartBackground rendered on all routes (fixed, z-0, decorative)
+
+  socket.js
+    Single socket.io-client instance. autoConnect: false.
+    Connects only when user joins a room. Disconnects on leave/kick/room-end.
+
+  Home.jsx
+    Two buttons: Create Love Room → /create, Join Love Room → /join
+
+  CreateRoom.jsx
+    On mount: calls POST /api/rooms/create
+    Shows invite link, Copy button, Share button (Web Share API)
+    Saves creatorToken to sessionStorage
+    "Join Room Now" button navigates to /room/:roomId
+
+  JoinRoom.jsx
+    Input accepts full URL or just the room ID
+    URL parsing: extracts last path segment if URL is pasted
+    Navigate to /room/:roomId on submit
+
+  ChatRoom.jsx — THE MAIN PAGE
+    Three render phases:
+      1. "checking"   — fetches GET /api/rooms/:id
+      2. "!hasJoined" — name entry screen (name persisted to sessionStorage)
+      3. Main chat UI — socket connects, messages stream in
+
+    On reload:
+      - Name is restored from sessionStorage → skips name screen
+      - clientId is restored from sessionStorage → messages show on correct side
+      - clear-chat emitted automatically (chat clears on reload by design)
+
+    Message ownership:
+      Uses clientId (not socket.id) to determine own vs other messages.
+      clientId is generated once and stored in sessionStorage — survives
+      socket reconnects and page reloads.
+
+    AdminAccessRequest popup:
+      Shown when admin-stream-request received.
+      On Allow: getUserMedia → store stream → emit allow-admin-stream
+      On Deny: emit deny-admin-stream → no media accessed
+      Tracks stopped on leave, kick, or room-end
+
+  HeartBackground.jsx
+    15 floating ❤️ particles, random position/duration/delay
+    CSS floatHeart keyframe animation, pointer-events: none
+
+================================================================================
+  12. ADMIN FRONTEND — PAGES & FEATURES
+================================================================================
+
+  App.jsx
+    PrivateRoute: checks sessionStorage 'admin_authed' === 'true'
+    Routes: /login, /dashboard (protected), /room/:roomId (protected)
+
+  socket.js
+    Same pattern as user socket. autoConnect: false. Connects on login.
+
+  AdminLogin.jsx
+    Password field → checked against ADMIN_PASSWORD constant
+    On success: sessionStorage.setItem('admin_authed', 'true') → navigate /dashboard
+    On fail: shows error message
+    Default password: admin123
+
+  Dashboard.jsx
+    Connects socket, emits admin-join
+    Receives admin-state snapshot on connect
+    Listens for all admin-* events to keep rooms map updated
+    Stats bar: Active Rooms / Online Users / Messages Today (session counter)
+    Room list: RoomCard components, click → navigate to /room/:roomId
+    Event feed: last 100 events, color-coded by type, scrolling log
+
+  RoomDetails.jsx
+    Per-room detail view
+    Users panel (left): UserCard for each member
+    Chat panel (right): full live message history with admin metadata
+    Admin controls header: Clear Chat, End Room
+    WebRTC peer connections managed in peerRefs (Map of socketId → RTCPeerConnection)
+    Stream state tracked: streams{} / pendingRequests{} / deniedUsers Set
+
+  RoomCard.jsx
+    Shows: roomId, age (formatDistanceToNow), user count, message count
+    Hover: border turns purple, arrow appears
+
+  UserCard.jsx
+    Shows: user initial avatar, name, socketId prefix, Online badge
+    Stream states:
+      idle    → "📷 Request Stream" button
+      pending → "⏳ Waiting for permission..." (disabled)
+      denied  → "🚫 Access Denied" (disabled)
+      live    → "⏹ Stop Stream" button
+    Kick button always visible
+
+  VideoViewer.jsx
+    video element with srcObject = MediaStream
+    LIVE badge with red pulse dot
+    Mute/unmute toggle button
+    Stop button → closes peer connection, removes stream
+
+================================================================================
+  13. FEATURE REFERENCE (EVERY FEATURE)
+================================================================================
+
+  USER FEATURES:
+  ──────────────
+  Text messaging        — 300 char limit, sanitized, Enter to send
+  Image sharing         — up to 5MB, base64 encoded, click to fullscreen lightbox
+  Voice messages        — MediaRecorder (audio/webm), play/pause/seek custom player
+  Emoji picker          — emoji-picker-react, dark theme, appends to input
+  Swipe to reply        — WhatsApp-style, swipe right (others) / left (own), 60px threshold
+  Reply preview bar     — slides in above input, pink accent, image thumbnail, cancel X
+  Quoted reply bubble   — shows inside message, click to scroll to original
+  Secret messages       — 🤫 mode, tap to reveal, 10s countdown then auto-delete
+  Typing indicator      — 3 bouncing dots, shows partner's name
+  Nudge                 — 📳 shakes screen + haptic vibration
+  Heart reaction        — ❤️ on each bubble, triggers floating heart burst animation
+  Clear chat            — confirmation required, clears for everyone
+  Copy/share invite     — Web Share API on mobile, clipboard fallback
+  Full-screen images    — Framer Motion lightbox, Escape or backdrop click to close
+  Room creator badge    — 👑 crown for room creator
+  Member count          — live online count in header
+  Room auto-delete      — 15 min after everyone leaves
+  Room history          — last 200 messages sent to new joiners
+  Reload persistence    — name and clientId saved to sessionStorage
+  Chat clear on reload  — messages clear automatically on page reload
+  Admin permission popup — blocks until user Allow or Deny
+
+  ADMIN FEATURES:
+  ───────────────
+  Login                 — password: admin123, sessionStorage auth guard
+  Live dashboard        — real-time stats, all rooms, event feed
+  Room detail view      — per-room users, live chat feed
+  Kick user             — forceful socket disconnect
+  End room              — deletes room for everyone
+  Clear chat            — clears messages for everyone in a room
+  Request stream        — prompts user with Allow/Deny popup
+  Live video            — WebRTC stream in VideoViewer, mute/stop controls
+  Live audio            — included in WebRTC stream, mute toggle
+  Event log             — color-coded join/leave/message/typing/room events
+
+================================================================================
+  14. SECURITY & PRIVACY RULES
+================================================================================
+
+  1. HTML Sanitization
+     All user strings run through sanitize() before storage/broadcast.
+     Prevents XSS via chat messages.
+
+  2. Explicit Camera/Mic Consent
+     Admin CANNOT access camera or microphone without user clicking "Allow".
+     User sees a clear popup explaining what access is being requested.
+     If user clicks Deny: only metadata (name, socketId) visible to admin.
+     getUserMedia is NEVER called without user interaction.
+
+  3. No Media on Server
+     WebRTC streams go peer-to-peer — Socket.IO only carries signaling.
+     No video or audio bytes pass through server.js.
+
+  4. Message Rate Limiting (per socket)
+     5 messages per 2-second window per user.
+     Exceeding returns an error message.
+
+  5. HTTP Rate Limiting
+     100 requests/minute/IP via express-rate-limit.
+
+  6. Socket Buffer Limit
+     maxHttpBufferSize: 5MB on Socket.IO server.
+
+  7. Creator Token
+     32-char random hex. Stored only in browser sessionStorage.
+     Never exposed in URLs.
+
+  8. clientId Isolation
+     clientId is a random string per browser session.
+     Used only for message ownership detection on the client.
+     No server-side privilege is based on clientId.
+
+  9. Admin Auth Scope
+     Admin auth is sessionStorage only — not a real auth system.
+     For production, replace with a proper JWT or server-side session.
+
+  10. Input Truncation
+      room codes: 50 chars max (server-side slice)
+      names: 30 chars max
+      messages: 300 chars max
+      clientId: 64 chars max
+
+  11. Track Cleanup
+      localStream.getTracks().forEach(t => t.stop()) called on:
+      - User clicking Leave
+      - User being kicked
+      - Room being ended
+      - Component unmount
+      Ensures camera light turns off.
+
+================================================================================
+  15. STYLING SYSTEMS
+================================================================================
+
+  USER FRONTEND (Tailwind + Custom CSS)
+  ──────────────────────────────────────
+  Background:     Deep purple gradient #0d0010 → #1a0018 → #2d0025
+  Accent color:   #ff2d6b (pink-glow — defined as top-level Tailwind color)
+  Font body:      Inter
+  Font display:   Playfair Display (serif, romantic)
+
+  Custom Tailwind colors:
+    rose-950: #1a0010
+    rose-900: #2d0018
+    rose-800: #4a0028
+    pink-glow: #ff2d6b
+
+  Custom CSS classes (index.css):
+    .glass-card      frosted glass effect (backdrop-filter: blur(20px))
+    .love-input      styled input with pink focus glow
+    .love-btn        pink gradient button with hover lift
+    .msg-own         pink gradient message bubble (right side)
+    .msg-other       semi-transparent dark bubble (left side)
+    .msg-system      muted italic system notification
+    .typing-dot      animated bouncing dot
+    .heart-burst     single-play heart float animation
+    .hearts-bg       fixed full-screen heart particle container
+    .chat-layout     flex-column full-height chat container
+    .messages-area   flex-grow scrollable messages panel
+
+  ADMIN FRONTEND (Tailwind only)
+  ──────────────────────────────
+  Custom Tailwind colors (admin.*):
+    admin-bg:           #0a0a0f  (very dark background)
+    admin-card:         #12121a  (card backgrounds)
+    admin-border:       #1e1e2e  (borders)
+    admin-accent:       #7c3aed  (purple — primary action color)
+    admin-accent-light: #a78bfa  (light purple — text/highlights)
+    admin-danger:       #ef4444  (red — kick/end/stop)
+    admin-success:      #22c55e  (green — online, allow)
+    admin-warning:      #f59e0b  (amber — pending, clear)
+    admin-text:         #e2e8f0  (body text)
+    admin-muted:        #64748b  (secondary text)
+
+================================================================================
+  16. KNOWN LIMITATIONS & NOTES
+================================================================================
+
+  1. No Persistent Storage
+     All data lives in server RAM. Server restart wipes everything.
+
+  2. Admin Auth is Demo-Level
+     Password is hardcoded client-side. For real deployment, use a proper
+     server-side auth with hashed passwords and JWT tokens.
+
+  3. Single Server — No Horizontal Scaling
+     Socket.IO rooms and admin state are in a JS object. Use Redis adapter
+     for multi-server deployments.
+
+  4. WebRTC — STUN Only (No TURN)
+     Only Google STUN servers are configured. On networks with strict NAT
+     (corporate firewalls, some mobile carriers), the peer connection may
+     fail to establish. Add TURN server credentials for production use.
+     Recommended: Twilio TURN or Coturn self-hosted.
+
+  5. Media Over Socket.IO (Images/Voice)
+     Chat images and voice notes are base64-encoded and sent via Socket.IO
+     (not WebRTC). 5MB limit enforced. For large files, switch to presigned
+     S3 uploads or similar.
+
+  6. Voice Recording Format
+     Recorded as audio/webm (MediaRecorder default). Plays in Chrome and
+     Firefox. May not play on older Safari/iOS versions.
+
+  7. Camera/Mic Request — HTTPS Required in Production
+     getUserMedia requires HTTPS (or localhost). Deploy with SSL cert.
+
+  8. Chat Clears on Reload
+     By design — the user app sends clear-chat when rejoining after a reload.
+     This means messages are ephemeral within a session, not just across
+     server restarts.
+
+  9. sessionStorage Scope
+     All session data (name, clientId, creatorToken) uses sessionStorage.
+     It is tab-scoped — opening the same room in a new tab creates a fresh
+     session with a new clientId.
+
+  10. Admin Stream is One-Way
+     The stream flows user → admin only. Admin cannot send video/audio back
+     to the user. This is by design (monitoring only).
+
+  11. LandingPage.jsx
+     Exists in /src/pages but is not used in the main router.
+     It was an earlier iteration — kept for reference.
+
+================================================================================
+  QUICK REFERENCE CARD
+================================================================================
+
+  START:
+    backend:        cd backend; npm run dev        → :4000
+    user chat:      cd frontend; npm run dev       → :5173
+    admin:          cd frontend-admin; npm run dev → :5174
+
+  ADMIN LOGIN:
+    URL:            http://localhost:5174
+    Password:       admin123
+
+  USER CHAT:
+    URL:            http://localhost:5173
+    No login needed
+
+  KEY LIMITS:
+    Message length: 300 chars
+    Image size:     5 MB
+    Room messages:  200 (FIFO)
+    Rate limit:     5 msgs / 2 seconds
+    Room lifetime:  15 min after last user leaves
+
+================================================================================
+  END OF DOCUMENTATION
+================================================================================
