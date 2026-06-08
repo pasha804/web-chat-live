@@ -13,9 +13,7 @@
     "react-dom": "^18.2.0",
     "react-router-dom": "^7.17.0",
     "socket.io-client": "^4.7.2",
-    "date-fns": "^3.3.1"
-  },
-  "devDependencies": {
+    "date-fns": "^3.3.1",
     "@vitejs/plugin-react": "^4.2.1",
     "autoprefixer": "^10.4.17",
     "postcss": "^8.4.35",
